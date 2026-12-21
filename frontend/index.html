@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Krishi</title><script src="https://cdn.tailwindcss.com"></script>
+<style>body{background:#f1faf1;font-size:16px}.c{background:#fff;border-radius:1rem;box-shadow:0 2px 10px #0002;padding:1rem}
+.b{background:#14532d;color:#fff;border-radius:.6rem;padding:.55rem 1rem;font-weight:600}.b2{background:#dcfce7;color:#14532d;border-radius:.6rem;padding:.4rem .8rem}
+.r{background:#b91c1c;color:#fff;border-radius:.6rem;padding:.55rem 1rem;font-weight:700}
+.i{border:1px solid #9ca3af;border-radius:.6rem;padding:.5rem;width:100%;background:#fff}.tag{background:#fef3c7;color:#92400e;border-radius:.4rem;padding:0 .4rem;font-size:.75rem;font-weight:700}
+.hero{background:linear-gradient(#14532dcc,#14532dcc),url(https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=1200) center/cover}</style></head>
+<body><div id="app"></div><script>
+const API=localStorage.api||"http://localhost:8000";
+let T=localStorage.t,U=null,V="home",W=null,mode="login",EID=null,lang=localStorage.lang||"en",DEV=null;
+let D={fields:[],animals:[],alerts:[],irrigation:[]},IR={m:45,pump:false,min:30,auto:true,field:"",crop:"Wheat"};
+let N=JSON.parse(localStorage.notif||'{"weather":true,"animal":true,"irrigation":true}'),Q="";
+const TX={en:{weather:"Weather Management",animals:"Animal Buzzer Alert",irrigation:"Smart Irrigation",schemes:"PM Kisan Schemes",fields:"Field Management",mandi:"Mandi Prices",home:"Home",farm:"Farm",profile:"Profile",hello:"Welcome"},
+hi:{weather:"मौसम प्रबंधन",animals:"पशु बजर अलर्ट",irrigation:"स्मार्ट सिंचाई",schemes:"पीएम किसान योजनाएं",fields:"खेत प्रबंधन",mandi:"मंडी भाव",home:"होम",farm:"खेत",profile:"प्रोफ़ाइल",hello:"स्वागत है"},
+mr:{weather:"हवामान व्यवस्थापन",animals:"जनावर बजर अलर्ट",irrigation:"स्मार्ट सिंचन",schemes:"पीएम किसान योजना",fields:"शेत व्यवस्थापन",mandi:"बाजार भाव",home:"मुख्यपृष्ठ",farm:"शेत",profile:"प्रोफाइल",hello:"स्वागत आहे"}};
+const t=k=>TX[lang][k]||k, ICON={weather:"⛅",animals:"🐄",irrigation:"💧",schemes:"🏛️",fields:"🌾",mandi:"📈"}, MODS=Object.keys(ICON);
+const DESC={weather:"Live forecast & farm advice",animals:"Livestock records & emergency buzzer",irrigation:"Moisture, pump & AI advice",schemes:"Eligibility, documents, official links",fields:"Crops, expenses, profit & loss",mandi:"Government market prices"};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id), v=id=>$(id)?.value.trim();
+async function api(p,m="GET",b){const r=await fetch(API+"/api"+p,{method:m,headers:{"Content-Type":"application/json",Authorization:"Bearer "+(T||"")},body:b?JSON.stringify(b):undefined});
+ let j=null;try{j=await r.json()}catch{} if(r.status===401&&T&&p!=="/login")logout(); if(!r.ok)throw new Error(typeof j?.detail==="string"?j.detail:"Request failed ("+r.status+")");return j}
+function toast(m){alert(m)}
+function logout(){localStorage.removeItem("t");T=U=null;W=null;DEV=null;Q="";V="home";D={fields:[],animals:[],alerts:[],irrigation:[]};IR={m:45,pump:false,min:30,auto:true,field:"",crop:"Wheat"};draw()}
+async function auth(){try{const b=mode==="login"?{identifier:v("id"),password:v("pw")}:{name:v("nm"),mobile:v("mo"),email:v("em"),village:v("vi"),district:v("di"),state:v("st"),language:v("lg"),password:v("pw")};
+ const r=await api("/"+mode,"POST",b);T=r.token;localStorage.t=T;U=r.user;lang=U.language||lang;go("home")}catch(e){$("err").textContent=e.message}}
+function authView(){const reg=mode==="register",f=(id,ph,ty="text")=>`<input id="${id}" class="i mb-2" placeholder="${ph}" type="${ty}">`;
+ return `<div class="hero min-h-screen flex items-center justify-center p-4"><div class="c w-full max-w-md"><div class="text-center text-3xl font-bold text-green-900">🌱 Smart Krishi</div>
+ <div class="flex gap-2 my-3"><button class="${!reg?'b':'b2'} flex-1" onclick="mode='login';draw()">Login</button><button class="${reg?'b':'b2'} flex-1" onclick="mode='register';draw()">Register</button></div>
+ ${reg?f("nm","Full name")+f("mo","Mobile (10 digits)","tel")+f("em","Email (optional)","email")+f("vi","Village")+f("di","District")+f("st","State")+`<select id="lg" class="i mb-2"><option value="en">English</option><option value="hi">हिन्दी</option><option value="mr">मराठी</option></select>`:f("id","Mobile or email")}
+ <div class="flex gap-2 mb-2"><input id="pw" class="i" type="password" placeholder="Password (min 8)"><button class="b2" onclick="$('pw').type=$('pw').type==='password'?'text':'password'">👁</button></div>
+ <p id="err" class="text-red-700 text-sm mb-2" role="alert"></p><button class="b w-full" onclick="auth()">${reg?"Create account":"Login"}</button>
+ ${!reg?`<p class="text-xs text-gray-600 mt-2">Forgot password? Password reset needs an email/SMS provider, which isn't set up yet.</p>`:""}</div></div>`}
+// ---------- weather (Open-Meteo, real data) ----------
+const wc=c=>c==0?"Clear":c<4?"Partly cloudy":c<50?"Fog":c<70?"Rain":c<80?"Snow":c<90?"Showers":"Thunderstorm";
+async function loadW(){if(W)return;try{let p;for(const n of[U.village,U.district].filter(Boolean)){const g=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&countryCode=IN&name="+encodeURIComponent(n))).json();if(p=g.results?.[0])break}if(!p)throw 0;
+ const f=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset&timezone=auto`)).json();W={p,f,at:new Date()}}catch{W={err:1}}}
+function wAlerts(){if(!W?.f)return[];const d=W.f.daily,a=[],sum=d.precipitation_sum.reduce((x,y)=>x+y,0),avg=d.temperature_2m_max.reduce((x,y)=>x+y,0)/7;
+ if(Math.max(...d.precipitation_sum)>=50)a.push("Heavy rainfall expected (≥50 mm in a day)");if(Math.max(...d.temperature_2m_max)>=40)a.push("Extreme heat: 40°C or above forecast");
+ if(Math.min(...d.temperature_2m_min)<=5)a.push("Cold alert: 5°C or below forecast");if(sum<2&&avg>35)a.push("Drought risk: dry and hot week ahead");return a}
+function advice(){if(!W?.f)return[];const d=W.f.daily,r=[];if(d.precipitation_probability_max[0]>=60)r.push("Rain likely today: postpone irrigation, spraying and fertilizer.");else r.push("Low rain chance today: suitable for spraying and field work.");
+ if(d.temperature_2m_max[0]>=38)r.push("Hot day: irrigate early morning or evening and give livestock shade and water.");if(W.f.current.wind_speed_10m>25)r.push("Strong wind: avoid pesticide spraying.");return r}
+function weatherView(){if(!W)return`<div class="c">Loading weather…</div>`;if(W?.err)return`<div class="c">Weather unavailable. Check your village/district spelling in Profile or your internet connection. No data is shown rather than fake data.</div>`;
+ const c=W.f.current,d=W.f.daily,hm=s=>s.slice(11);
+ return `<div class="c"><div class="text-sm text-gray-600">${esc(W.p.name)}, ${esc(W.p.admin1||"")} · updated ${W.at.toLocaleTimeString()} · source: Open-Meteo</div>
+ <div class="text-4xl font-bold">${c.temperature_2m}°C <span class="text-lg">${wc(c.weather_code)}</span></div>
+ <div>💧 ${c.relative_humidity_2m}% · 🌬 ${c.wind_speed_10m} km/h · ☔ ${d.precipitation_probability_max[0]}% · 🌅 ${hm(d.sunrise[0])} 🌇 ${hm(d.sunset[0])}</div></div>
+ ${wAlerts().map(a=>`<div class="c mt-2 border-l-4 border-red-600">⚠️ ${a}</div>`).join("")}
+ <div class="c mt-2"><b>Farming advice</b><ul class="list-disc ml-5">${advice().map(a=>`<li>${a}</li>`).join("")}</ul></div>
+ <div class="c mt-2 overflow-x-auto"><b>7-day forecast</b><table class="w-full text-sm mt-1"><tr><th align=left>Day<th>Max<th>Min<th>Rain%<th>mm</tr>${d.time.map((x,i)=>`<tr><td>${new Date(x).toLocaleDateString(undefined,{weekday:"short",day:"numeric"})}<td align=center>${d.temperature_2m_max[i]}°<td align=center>${d.temperature_2m_min[i]}°<td align=center>${d.precipitation_probability_max[i]}<td align=center>${d.precipitation_sum[i]}</tr>`).join("")}</table></div>`}
+// ---------- animals + buzzer ----------
+function buzz(){try{const a=new AudioContext(),o=a.createOscillator();o.type="square";o.frequency.value=880;o.connect(a.destination);o.start();let n=0;const i=setInterval(()=>{o.frequency.value=n++%2?880:660;if(n>12){clearInterval(i);o.stop()}},250)}catch{}}
+async function emergency(i){const an=D.animals.find(x=>x.id==i),msg=prompt("Describe the emergency:","Needs immediate attention");if(msg===null)return;buzz();
+ if(window.Notification&&Notification.permission==="default")Notification.requestPermission();if(window.Notification&&Notification.permission==="granted")new Notification("🚨 Animal emergency: "+an.name,{body:msg});
+ try{await api("/alerts","POST",{animal:an.name,kind:"Emergency",message:msg});go("animals")}catch(e){toast("Alert not saved: "+e.message)}}
+async function addAnimal(){try{await api("/animals","POST",{name:v("an"),tag:v("at"),type:v("ay"),health:v("ah"),next_vaccination:v("av"),next_feeding:v("af"),notes:v("ano")});go("animals")}catch(e){toast(e.message)}}
+const due=d=>d&&new Date(d)<=new Date(Date.now()+864e5)?` <span class="tag">DUE</span>`:"";
+function animalsView(){return `<select id="em_an" class="i mb-1" aria-label="Animal for emergency">${D.animals.map(a=>`<option value="${a.id}">${esc(a.name)} ${esc(a.tag||"")}</option>`).join("")}</select><button class="r w-full text-lg mb-2" onclick="D.animals.length?emergency(v('em_an')):toast('Add an animal first')">🚨 EMERGENCY BUZZER</button>
+ <p class="text-xs text-gray-600 mb-2">Software buzzer plays in this browser. Sensor/activity readings are not connected; ESP32 can later post alerts to the API.</p>
+ <div class="c mb-2"><b>Add animal</b><div class="grid grid-cols-2 gap-2 mt-1"><input id="an" class="i" placeholder="Name"><input id="at" class="i" placeholder="Tag / ID"><select id="ay" class="i"><option>Cow<option>Buffalo<option>Goat<option>Sheep<option>Other</select><input id="ah" class="i" placeholder="Health / pregnancy / calving notes">
+ <label class="text-xs">Next vaccination<input id="av" type="date" class="i"></label><label class="text-xs">Next feeding/medicine<input id="af" type="date" class="i"></label></div><button class="b mt-2" onclick="addAnimal()">Add animal</button></div>
+ ${D.animals.length?D.animals.map(a=>`<div class="c mb-2"><b>${esc(a.name)}</b> (${esc(a.type)} · ${esc(a.tag)})<div class="text-sm">${esc(a.health||"")}<br>Vaccination: ${esc(a.next_vaccination||"-")}${due(a.next_vaccination)} · Feeding/medicine: ${esc(a.next_feeding||"-")}${due(a.next_feeding)}</div>
+ <button class="r mt-1" onclick="emergency(${a.id})">🚨 Emergency</button> <button class="b2" onclick="del('animals',${a.id})">Delete</button></div>`).join(""):`<div class="c">No animals yet. Add your first one above.</div>`}
+ <div class="c"><b>Alert history</b>${D.alerts.map(a=>`<div class="text-sm border-t py-1">${esc(a.created.slice(0,16))} · <b>${esc(a.animal)}</b>: ${esc(a.message)}</div>`).join("")||"<div class='text-sm'>No alerts yet.</div>"}</div>`}
+async function del(k,i){if(!confirm("Delete this record permanently?"))return;await api(`/${k}/${i}`,"DELETE");go(V)}
+// ---------- irrigation ----------
+const NEED={Wheat:35,Rice:60,Cotton:40,Sugarcane:55,Soybean:35,Maize:35,Tomato:45,Onion:40};
+async function logIr(a){try{await api("/irrigation","POST",{field_name:IR.field,crop:IR.crop,action:a,moisture:IR.m.toFixed(1),source:DEV?"DEVICE":"SIMULATED"});D.irrigation=await api("/irrigation")}catch{}}
+async function tick(){if(!T||!U)return;try{DEV=(await api("/device/latest")).moisture}catch{DEV=null}if(!U)return;const rain=W?.f?.daily?.precipitation_probability_max?.[0]>=60;if(DEV!=null)IR.m=DEV;else IR.m=Math.max(5,Math.min(95,IR.m+(IR.pump?3:-1.2)));
+ if(IR.auto){if(!IR.pump&&!rain&&IR.m<IR.min){IR.pump=true;if(DEV!=null)logIr("Auto ON")}else if(IR.pump&&(rain||IR.m>=IR.min+15)){IR.pump=false;if(DEV!=null)logIr("Auto OFF")}}if(V==="irrigation")drawIR()}
+function rec(){const rp=W?.f?.daily?.precipitation_probability_max?.[0],need=NEED[IR.crop]||40;
+ if(rp>=60)return`Rain chance is ${rp}% today. Hold irrigation and re-check tomorrow.`;if(IR.m<IR.min)return`Moisture ${IR.m.toFixed(0)}% is below your minimum ${IR.min}%. Irrigate now (early morning or evening).`;
+ if(IR.m<need)return`${IR.crop} prefers about ${need}%+ moisture. Plan a light irrigation within 1–2 days.`;return"Moisture is adequate. No irrigation needed now."+(rp==null?" (Weather unavailable, so advice ignores rain.)":"")}
+function drawIR(){const e=$("irbox");if(e)e.innerHTML=`<div class="text-4xl font-bold">${IR.m.toFixed(0)}%</div><span class="tag">${DEV!=null?"LIVE ESP32 READING":"SIMULATED READING"}</span>
+ <div class="mt-1">Pump: <b>${IR.pump?"ON":"OFF"}</b> <span class="tag">${DEV!=null?"commanded; no confirmation channel yet":"SIMULATION, no physical pump is controlled"}</span></div>
+ <div class="mt-2 p-2 bg-green-50 rounded">🤖 ${rec()}</div>`}
+function irrigationView(){return `<div class="c"><div id="irbox"></div><div class="grid grid-cols-2 gap-2 mt-2"><select class="i" onchange="IR.field=this.value"><option value="">Select field</option>${D.fields.map(f=>`<option ${IR.field==f.name?"selected":""}>${esc(f.name)}</option>`).join("")}</select>
+ <select class="i" onchange="IR.crop=this.value">${Object.keys(NEED).map(c=>`<option ${IR.crop==c?"selected":""}>${c}</option>`).join("")}</select>
+ <label class="text-sm">Minimum moisture %<input type="number" min="5" max="90" class="i" value="${IR.min}" onchange="IR.min=+this.value"></label>
+ <label class="text-sm flex items-end gap-1"><input type="checkbox" ${IR.auto?"checked":""} onchange="IR.auto=this.checked"> Auto mode</label></div>
+ <button class="b mt-2" onclick="IR.pump=!IR.pump;logIr(IR.pump?'Manual ON':'Manual OFF');drawIR()">Toggle pump (manual)</button>
+ <p class="text-xs mt-2 text-gray-600">ESP32: POST {key,user_id:${U.id},moisture} to /api/device/reading. Until readings arrive, values are simulated.</p></div>
+ <div class="c mt-2"><b>Irrigation history</b>${D.irrigation.slice(0,15).map(r=>`<div class="text-sm border-t py-1">${esc(r.created.slice(0,16))} · ${esc(r.action)} · ${r.moisture}% · ${esc(r.field_name||"-")} <span class="tag">${esc(r.source)}</span></div>`).join("")||"<div class='text-sm'>No records.</div>"}</div>`}
+// ---------- schemes ----------
+function schemesView(){return `<div class="c"><b>PM-KISAN</b><p>Central income support for eligible farmer families: ₹6,000 per year, paid in three instalments of ₹2,000 directly to the bank account.</p>
+ <b>Eligibility</b><ul class="list-disc ml-5"><li>Farmer family owning cultivable land (as per scheme rules and state land records)</li><li>Certain categories (e.g. institutional landholders, income-tax payers, serving or retired higher officials) are excluded</li></ul>
+ <b>Documents</b><ul class="list-disc ml-5"><li>Aadhaar</li><li>Land records</li><li>Bank account details</li></ul><b>Process</b><ol class="list-decimal ml-5"><li>Open the official portal → Farmers Corner → New Farmer Registration</li><li>Enter details, submit land and bank information</li><li>Complete e-KYC, then check status via "Know Your Status"</li></ol>
+ <p class="text-xs mt-2 text-gray-600">Smart Krishi never asks for or stores Aadhaar/bank details. Rules and instalment dates change; always confirm on the official portal.</p>
+ <a class="b inline-block mt-2" target="_blank" rel="noopener" href="https://pmkisan.gov.in/">Apply Now (official portal)</a> <a class="b2 inline-block" target="_blank" rel="noopener" href="https://pmkisan.gov.in/BeneficiaryStatus_New.aspx">Check status</a></div>
+ <div class="c mt-2"><b>FAQ</b><p><b>Instalment not received?</b> Check status, e-KYC and bank/Aadhaar seeding; contact your local agriculture office or the PM-KISAN helpline listed on the portal.</p></div>`}
+// ---------- fields ----------
+const F=["name","farm","area_acres","soil","crop","sowing","harvest","seed","fertilizer","pesticide","expense","income"],FP={name:"Field name",farm:"Farm",area_acres:"Area (acres)",soil:"Soil type",crop:"Crop",seed:"Seed info",fertilizer:"Fertilizer record",pesticide:"Pesticide record",expense:"Expenses ₹",income:"Income ₹"};
+async function saveField(){const b={};F.forEach(k=>b[k]=v("f_"+k));try{EID?await api("/fields/"+EID,"PUT",b):await api("/fields","POST",b);EID=null;go("fields")}catch(e){toast(e.message)}}
+function editField(i){EID=i;const f=D.fields.find(x=>x.id==i);F.forEach(k=>$("f_"+k).value=f[k]??"");scrollTo(0,0)}
+function fieldsView(){const tot=k=>D.fields.reduce((s,f)=>s+(f[k]||0),0),prog=f=>{if(!f.sowing||!f.harvest)return null;const a=new Date(f.sowing),b=new Date(f.harvest);return Math.max(0,Math.min(100,Math.round((Date.now()-a)/(b-a)*100)))};
+ return `<div class="grid grid-cols-2 gap-2 mb-2">${[["Total land",tot("area_acres").toFixed(2)+" ac / "+(tot("area_acres")*.4047).toFixed(2)+" ha"],["Active crops",D.fields.filter(f=>f.crop).length],["Expenses","₹"+tot("expense")],["Income","₹"+tot("income")]].map(x=>`<div class="c"><div class="text-xs">${x[0]}</div><b>${x[1]}</b></div>`).join("")}</div>
+ <div class="c mb-2"><b>${EID?"Edit":"Add"} field</b><div class="grid grid-cols-2 gap-2 mt-1">${F.map(k=>k==="sowing"||k==="harvest"?`<label class="text-xs">${k==="sowing"?"Sowing date":"Expected harvest"}<input id="f_${k}" type="date" class="i"></label>`:`<input id="f_${k}" class="i" ${/area|expense|income/.test(k)?'type="number" min="0"':""} placeholder="${FP[k]}">`).join("")}</div><button class="b mt-2" onclick="saveField()">${EID?"Update":"Save"}</button></div>
+ ${D.fields.map(f=>{const p=prog(f),pl=(f.income||0)-(f.expense||0);return `<div class="c mb-2"><b>${esc(f.name)}</b> · ${esc(f.crop||"-")} · ${f.area_acres||0} ac (${((f.area_acres||0)*.4047).toFixed(2)} ha)<div class="text-sm">${esc(f.soil||"")} Sown ${esc(f.sowing||"-")} → Harvest ${esc(f.harvest||"-")}${due(f.harvest)}</div>
+ ${p!=null?`<div class="bg-gray-200 rounded h-2 my-1"><div class="bg-green-700 h-2 rounded" style="width:${p}%"></div></div>`:""}<div class="${pl<0?"text-red-700":"text-green-800"} font-bold">${pl<0?"Loss":"Profit"}: ₹${Math.abs(pl)}</div>
+ <button class="b2" onclick="editField(${f.id})">Edit</button> <button class="b2" onclick="del('fields',${f.id})">Delete</button></div>`}).join("")||`<div class="c">No fields yet.</div>`}`}
+// ---------- mandi ----------
+async function mandiGo(){const el=$("mres");el.innerHTML="Loading…";try{const r=await api(`/mandi?state=${encodeURIComponent(v("ms"))}&district=${encodeURIComponent(v("md"))}&commodity=${encodeURIComponent(v("mc"))}`);
+ r.sort((a,b)=>(+b.modal_price||0)-(+a.modal_price||0));el.innerHTML=r.length?`<div class="overflow-x-auto"><table class="w-full text-sm"><tr><th align=left>Mandi<th>Min<th>Max<th>Modal<th>Date</tr>${r.map(x=>`<tr class="border-t"><td>${esc(x.market)}, ${esc(x.district)}<br><i>${esc(x.commodity)}</i><td>${esc(x.min_price??"N/A")}<td>${esc(x.max_price??"N/A")}<td><b>${esc(x.modal_price??"N/A")}</b><td>${esc(x.arrival_date||"N/A")}</tr>`).join("")}</table></div><p class="text-xs mt-1">₹ per quintal. Source: Agmarknet via data.gov.in. Sorted by modal price (high→low). Arrival quantity and price history are not provided by this dataset.</p>`:"No records for this selection."}catch(e){el.textContent=e.message}}
+const mandiView=()=>`<div class="c"><div class="grid grid-cols-1 gap-2"><input id="mc" class="i" placeholder="Crop (e.g. Soyabean, Wheat)"><input id="ms" class="i" placeholder="State" value="${esc(U.state||"")}"><input id="md" class="i" placeholder="District (optional)"></div><button class="b mt-2" onclick="mandiGo()">Get latest prices</button><div id="mres" class="mt-2"></div></div>`;
+// ---------- profile, search, shell ----------
+function profileView(){return `<div class="c"><b>${esc(U.name)}</b><br>${esc(U.mobile)} ${esc(U.email||"")}<br>${esc(U.village)}, ${esc(U.district)}, ${esc(U.state)}
+ <div class="mt-2">Language <select class="i" onchange="lang=this.value;localStorage.lang=lang;draw()">${[["en","English"],["hi","हिन्दी"],["mr","मराठी"]].map(l=>`<option value="${l[0]}" ${lang==l[0]?"selected":""}>${l[1]}</option>`).join("")}</select></div>
+ <div class="mt-2"><b>Notifications</b>${Object.keys(N).map(k=>`<label class="block"><input type="checkbox" ${N[k]?"checked":""} onchange="N['${k}']=this.checked;localStorage.notif=JSON.stringify(N)"> ${k} alerts</label>`).join("")}</div>
+ <button class="b mt-3" onclick="logout()">Logout</button></div>`}
+function bell(){const a=[...(N.weather?wAlerts():[]),...(N.animal?D.alerts.slice(0,3).map(x=>"🚨 "+x.animal+": "+x.message):[]),...(N.irrigation&&IR.m<IR.min?["💧 Low soil moisture ("+IR.m.toFixed(0)+"%, "+(DEV!=null?"live":"simulated")+")"]:[])];toast(a.join("\n")||"No new notifications")}
+function searchRes(){if(!Q)return"";const q=Q.toLowerCase(),m=MODS.filter(k=>(t(k)+DESC[k]).toLowerCase().includes(q)),
+ r=[...D.fields.filter(f=>(f.name+f.crop).toLowerCase().includes(q)).map(f=>["fields","🌾 "+f.name+" ("+(f.crop||"")+")"]),...D.animals.filter(a=>(a.name+a.tag+a.type).toLowerCase().includes(q)).map(a=>["animals","🐄 "+a.name])];
+ return `<div class="c mb-3">${m.map(k=>`<div><a href="#" class="text-green-900 font-bold" onclick="go('${k}');return false">${ICON[k]} ${t(k)}</a></div>`).join("")}${r.map(x=>`<div><a href="#" onclick="go('${x[0]}');return false">${esc(x[1])}</a></div>`).join("")}${m.length+r.length?"":"No matches."}</div>`}
+function homeView(){const w=W?.f?`${W.f.current.temperature_2m}°C ${wc(W.f.current.weather_code)} · rain ${W.f.daily.precipitation_probability_max[0]}%`:(W?"Weather unavailable":"Loading weather…");
+ return `<div class="flex gap-2 mb-2"><input class="i" list="sg" id="q" placeholder="Search modules, fields, animals" value="${esc(Q)}" oninput="Q=this.value;draw();const e=$('q');e.focus();e.setSelectionRange(e.value.length,e.value.length)"><datalist id="sg">${MODS.map(k=>`<option value="${t(k)}">`).join("")}</datalist>${Q?`<button class="b2" onclick="Q='';draw()">✕</button>`:""}</div>${searchRes()}
+ <div class="c mb-3">${new Date().toLocaleDateString(undefined,{dateStyle:"full"})} · 📍 ${esc(U.village)}, ${esc(U.district)}<br><b>${w}</b></div>
+ <div class="grid grid-cols-2 gap-3">${MODS.map(k=>`<button class="c text-left hover:shadow-lg" onclick="go('${k}')"><div class="text-4xl">${ICON[k]}</div><b>${t(k)}</b><div class="text-xs text-gray-600">${DESC[k]}</div></button>`).join("")}</div>`}
+const VIEWS={home:homeView,weather:weatherView,animals:animalsView,irrigation:irrigationView,schemes:schemesView,fields:fieldsView,mandi:mandiView,profile:profileView};
+function draw(){const a=$("app");if(!U){a.innerHTML=authView();return}
+ a.innerHTML=`<div class="bg-green-900 text-white p-3 flex justify-between items-center sticky top-0"><b>🌱 ${V==="home"?t("hello")+", "+esc(U.name):t(V)}</b><span><button onclick="bell()" aria-label="Notifications" class="text-xl">🔔</button> <button onclick="go('profile')" aria-label="Profile" class="text-xl">👤</button></span></div>
+ <main class="max-w-3xl mx-auto p-3 pb-24">${V==="home"||V==="profile"||true?VIEWS[V]():""}</main>
+ <nav class="fixed bottom-0 inset-x-0 bg-white border-t flex justify-around py-2 text-sm">${[["home","🏠"],["weather","⛅"],["irrigation","💧"],["fields","🌾"],["profile","👤"]].map(x=>`<button class="${V===x[0]?"font-bold text-green-900":"text-gray-600"}" onclick="go('${x[0]}')">${x[1]}<br>${x[0]==="weather"?{en:"Weather",hi:"मौसम",mr:"हवामान"}[lang]:x[0]==="irrigation"?{en:"Irrigation",hi:"सिंचाई",mr:"सिंचन"}[lang]:t(x[0]==="fields"?"farm":x[0])}</button>`).join("")}</nav>`;if(V==="irrigation")drawIR()}
+async function go(view){V=view;EID=null;scrollTo(0,0);if(!U){draw();return}
+ try{[D.fields,D.animals,D.alerts,D.irrigation]=await Promise.all(["fields","animals","alerts","irrigation"].map(k=>api("/"+k)));const d=await api("/device/latest");DEV=d.moisture}catch(e){}
+ draw();if(!W){await loadW();draw()}}
+(async()=>{if(T){try{U=await api("/me");lang=localStorage.lang||U.language||"en"}catch{T=null}}setInterval(tick,5000);go("home")})();
+</script></body></html>
